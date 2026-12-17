@@ -22,6 +22,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import wellnessIllustration from "./assets/images/healthbot_wellness_illustration_1797526334199.jpg";
 import { EmergencyModal } from "./components/EmergencyModal";
 import { FormattedMessage } from "./components/FormattedMessage";
 import {
@@ -33,6 +34,7 @@ import {
   HealthCategoryId,
   SYMPTOM_TOPICS,
 } from "./data/healthContent";
+import { findBestHealthResponse } from "./data/healthKnowledgeBase";
 
 interface ChatMessage {
   id: string;
@@ -40,6 +42,7 @@ interface ChatMessage {
   text: string;
   timestamp: string;
   emergencyDetected?: boolean;
+  suggestedFollowUps?: string[];
 }
 
 interface ChatSession {
@@ -52,9 +55,8 @@ interface ChatSession {
 
 type ThemeMode = "dark" | "light";
 
-const STORAGE_KEY = "healthbot_ai_sessions_v1";
+const STORAGE_KEY = "healthbot_ai_session_history_v1";
 const THEME_STORAGE_KEY = "healthbot_theme";
-const ILLUSTRATION_SRC = "/src/assets/images/healthbot_wellness_illustration_1797526334199.jpg";
 
 function formatClockTime(date: Date = new Date()): string {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -91,7 +93,7 @@ export default function App() {
 
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = sessionStorage.getItem(STORAGE_KEY);
       if (!saved) return [];
       const parsed = JSON.parse(saved);
       return Array.isArray(parsed) ? parsed : [];
@@ -104,9 +106,8 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState<HealthCategoryId>("All");
   const [inputValue, setInputValue] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isAwaitingFirstChunk, setIsAwaitingFirstChunk] = useState(false);
-  const [chatError, setChatError] = useState<string | null>(null);
-  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [isTyping, setIsTyping] = useState(false);
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
@@ -114,9 +115,6 @@ export default function App() {
 
   // Daily Tips state
   const [tipIndex, setTipIndex] = useState(0);
-  const [aiTip, setAiTip] = useState<DailyTip | null>(null);
-  const [isLoadingTip, setIsLoadingTip] = useState(false);
-  const [tipError, setTipError] = useState<string | null>(null);
 
   // Symptom Guide state
   const [selectedSymptomId, setSelectedSymptomId] = useState<string>(SYMPTOM_TOPICS[0].id);
@@ -125,7 +123,7 @@ export default function App() {
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
   const assistantSectionRef = useRef<HTMLElement | null>(null);
   const inFlightRef = useRef(false);
-  const tipInFlightRef = useRef(false);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -136,6 +134,14 @@ export default function App() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) {
+        clearTimeout(typingTimerRef.current);
+      }
+    };
+  }, []);
+
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) ?? null,
     [sessions, activeSessionId]
@@ -143,7 +149,7 @@ export default function App() {
 
   const currentMessages = activeSession?.messages ?? [];
 
-  const displayedTip: DailyTip = aiTip ?? CURATED_DAILY_TIPS[tipIndex];
+  const displayedTip: DailyTip = CURATED_DAILY_TIPS[tipIndex];
 
   const selectedSymptom = useMemo(
     () => SYMPTOM_TOPICS.find((s) => s.id === selectedSymptomId) ?? SYMPTOM_TOPICS[0],
@@ -152,7 +158,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 20)));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 20)));
     } catch {
       // Ignore storage quota errors gracefully
     }
@@ -165,22 +171,28 @@ export default function App() {
   }, [currentMessages.length, isSending]);
 
   const handleStartNewChat = (focusCategory?: HealthCategoryId) => {
+    if (typingTimerRef.current) {
+      clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
+    inFlightRef.current = false;
+    setIsSending(false);
+    setIsTyping(false);
     setActiveSessionId(null);
     if (focusCategory) {
       setActiveCategory(focusCategory);
     }
-    setChatError(null);
-    setLastFailedPrompt(null);
+    setChatNotice(null);
     setMobileSidebarOpen(false);
     assistantSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     setTimeout(() => chatInputRef.current?.focus(), 150);
   };
 
   const handleSelectSession = (session: ChatSession) => {
+    if (isSending) return;
     setActiveSessionId(session.id);
     setActiveCategory(session.category);
-    setChatError(null);
-    setLastFailedPrompt(null);
+    setChatNotice(null);
     setMobileSidebarOpen(false);
     assistantSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -196,12 +208,24 @@ export default function App() {
   const handleClearAllHistory = () => {
     setSessions([]);
     setActiveSessionId(null);
-    setChatError(null);
+    setChatNotice(null);
   };
 
-  const sendMessage = async (textToSend: string, categoryOverride?: HealthCategoryId) => {
+  const sendMessage = (textToSend: string, categoryOverride?: HealthCategoryId) => {
     const trimmed = textToSend.trim();
     if (!trimmed || isSending || inFlightRef.current) return;
+
+    // Prevent submitting the exact same question twice in a row
+    const lastUserMessage = [...currentMessages].reverse().find((m) => m.role === "user");
+    if (
+      lastUserMessage &&
+      lastUserMessage.text.trim().toLowerCase() === trimmed.toLowerCase() &&
+      currentMessages[currentMessages.length - 1]?.role === "assistant"
+    ) {
+      setChatNotice("You already asked that question above. Try a follow-up or click New Chat.");
+      setInputValue("");
+      return;
+    }
 
     inFlightRef.current = true;
     const effectiveCategory = categoryOverride ?? activeCategory;
@@ -209,8 +233,7 @@ export default function App() {
       setActiveCategory(categoryOverride);
     }
 
-    setChatError(null);
-    setLastFailedPrompt(null);
+    setChatNotice(null);
     setInputValue("");
 
     const userMsg: ChatMessage = {
@@ -221,7 +244,6 @@ export default function App() {
     };
 
     let targetSessionId = activeSessionId;
-    const priorMessages = activeSession ? activeSession.messages : [];
 
     if (!targetSessionId) {
       const newSessionId = createId();
@@ -251,174 +273,54 @@ export default function App() {
     }
 
     setIsSending(true);
-    setIsAwaitingFirstChunk(true);
+    setIsTyping(true);
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    const match = findBestHealthResponse(trimmed, effectiveCategory);
 
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          message: trimmed,
-          category: effectiveCategory,
-          history: priorMessages.slice(-4).map((m) => ({
-            role: m.role,
-            text: m.text.slice(0, 300),
-          })),
-        }),
-      });
-
-      const contentType = response.headers.get("content-type") || "";
-      if (!response.ok || contentType.includes("application/json")) {
-        const errData = (await response.json()) as {
-          reply?: string;
-          emergencyDetected?: boolean;
-          error?: string;
-        };
-        if (!response.ok || !errData.reply) {
-          throw new Error(errData.error || "Unable to get a response from HealthBot AI.");
-        }
-        const assistantMsg: ChatMessage = {
-          id: createId(),
-          role: "assistant",
-          text: errData.reply,
-          timestamp: formatClockTime(),
-          emergencyDetected: Boolean(errData.emergencyDetected),
-        };
-        setIsAwaitingFirstChunk(false);
-        setSessions((prev) =>
-          prev.map((session) =>
-            session.id === targetSessionId
-              ? {
-                  ...session,
-                  updatedAt: formatClockTime(),
-                  messages: [...session.messages, assistantMsg],
-                }
-              : session
-          )
-        );
-        return;
-      }
-
-      if (!response.body) {
-        throw new Error("Streaming response unavailable.");
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let emergencyDetected = false;
-      const assistantMsgId = createId();
-      let hasInsertedAssistant = false;
-      let accumulatedText = "";
-
-      const upsertAssistantText = (nextText: string, isEmergency: boolean) => {
-        if (!hasInsertedAssistant) {
-          hasInsertedAssistant = true;
-          setIsAwaitingFirstChunk(false);
-          const assistantMsg: ChatMessage = {
-            id: assistantMsgId,
-            role: "assistant",
-            text: nextText,
-            timestamp: formatClockTime(),
-            emergencyDetected: isEmergency,
-          };
-          setSessions((prev) =>
-            prev.map((session) =>
-              session.id === targetSessionId
-                ? {
-                    ...session,
-                    updatedAt: formatClockTime(),
-                    messages: [...session.messages, assistantMsg],
-                  }
-                : session
-            )
-          );
-        } else {
-          setSessions((prev) =>
-            prev.map((session) =>
-              session.id === targetSessionId
-                ? {
-                    ...session,
-                    updatedAt: formatClockTime(),
-                    messages: session.messages.map((m) =>
-                      m.id === assistantMsgId ? { ...m, text: nextText, emergencyDetected: isEmergency } : m
-                    ),
-                  }
-                : session
-            )
-          );
-        }
+    typingTimerRef.current = setTimeout(() => {
+      const assistantMsg: ChatMessage = {
+        id: createId(),
+        role: "assistant",
+        text: match.reply,
+        timestamp: formatClockTime(),
+        emergencyDetected: match.emergencyDetected,
+        suggestedFollowUps: match.suggestedFollowUps,
       };
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === targetSessionId
+            ? {
+                ...session,
+                updatedAt: formatClockTime(),
+                messages: [...session.messages, assistantMsg],
+              }
+            : session
+        )
+      );
 
-        const events = buffer.split("\n\n");
-        buffer = events.pop() ?? "";
-
-        for (const rawEvent of events) {
-          const line = rawEvent.split("\n").find((l) => l.startsWith("data: "));
-          if (!line) continue;
-
-          const payload = JSON.parse(line.slice(6)) as {
-            type?: string;
-            text?: string;
-            emergencyDetected?: boolean;
-            error?: string;
-          };
-
-          if (payload.type === "meta") {
-            emergencyDetected = Boolean(payload.emergencyDetected);
-          } else if (payload.type === "delta" && payload.text) {
-            accumulatedText += payload.text;
-            upsertAssistantText(accumulatedText, emergencyDetected);
-          } else if (payload.type === "error") {
-            throw new Error(payload.error || "Unable to get a response from HealthBot AI.");
-          }
-        }
-      }
-
-      if (!hasInsertedAssistant || !accumulatedText.trim()) {
-        throw new Error("HealthBot AI returned an empty response. Please try again.");
-      }
-    } catch (err: unknown) {
-      const isAbort = err instanceof DOMException && err.name === "AbortError";
-      const errorMessage = isAbort
-        ? "Request timed out after 30 seconds. Please retry your question."
-        : err instanceof Error
-          ? err.message
-          : "Network error while contacting HealthBot AI.";
-      setChatError(errorMessage);
-      setLastFailedPrompt(trimmed);
-    } finally {
-      clearTimeout(timeoutId);
       inFlightRef.current = false;
       setIsSending(false);
-      setIsAwaitingFirstChunk(false);
-    }
+      setIsTyping(false);
+      typingTimerRef.current = null;
+    }, 420);
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void sendMessage(inputValue);
+    sendMessage(inputValue);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void sendMessage(inputValue);
+      sendMessage(inputValue);
     }
   };
 
   const handleAskQuickPrompt = (promptText: string, category?: HealthCategoryId) => {
     assistantSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    void sendMessage(promptText, category);
+    sendMessage(promptText, category);
   };
 
   const handleCopyMessage = async (msg: ChatMessage) => {
@@ -432,67 +334,16 @@ export default function App() {
   };
 
   const handleCycleCuratedTip = () => {
-    setAiTip(null);
-    setTipError(null);
     setTipIndex((prev) => (prev + 1) % CURATED_DAILY_TIPS.length);
   };
 
-  const handleGenerateAiTip = async () => {
-    if (isLoadingTip || tipInFlightRef.current) return;
-    tipInFlightRef.current = true;
-    setIsLoadingTip(true);
-    setTipError(null);
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20000);
-    const targetCat = activeCategory === "All" ? "Wellness" : activeCategory;
-    try {
-      const response = await fetch("/api/daily-tip", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({ category: targetCat }),
-      });
-      const data = (await response.json()) as {
-        title?: string;
-        category?: string;
-        tip?: string;
-        actionStep?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !data.title || !data.tip || !data.actionStep) {
-        throw new Error(data.error || "Could not generate an AI tip right now.");
-      }
-
-      const validCategory: DailyTip["category"] = ["Nutrition", "Fitness", "Sleep", "Wellness"].includes(
-        data.category ?? ""
-      )
-        ? (data.category as DailyTip["category"])
-        : "Wellness";
-
-      setAiTip({
-        id: createId(),
-        title: data.title,
-        category: validCategory,
-        tip: data.tip,
-        actionStep: data.actionStep,
-        source: "ai",
-      });
-    } catch (err: unknown) {
-      const isAbort = err instanceof DOMException && err.name === "AbortError";
-      setTipError(
-        isAbort
-          ? "Tip request timed out. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Failed to fetch AI daily tip."
-      );
-    } finally {
-      clearTimeout(timeoutId);
-      tipInFlightRef.current = false;
-      setIsLoadingTip(false);
+  const handleRandomTip = () => {
+    if (CURATED_DAILY_TIPS.length <= 1) return;
+    let next = Math.floor(Math.random() * CURATED_DAILY_TIPS.length);
+    if (next === tipIndex) {
+      next = (tipIndex + 1) % CURATED_DAILY_TIPS.length;
     }
+    setTipIndex(next);
   };
 
   const starterPrompts = DEFAULT_STARTER_PROMPTS[activeCategory];
@@ -773,7 +624,7 @@ export default function App() {
                   <div className="mb-4 h-24 w-24 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-cyan-500/35 dark:bg-[#0F172A] dark:shadow-[0_0_28px_-6px_rgba(6,182,212,0.45)]">
                     {!imageLoadFailed ? (
                       <img
-                        src={ILLUSTRATION_SRC}
+                        src={wellnessIllustration}
                         alt="HealthBot AI botanical leaf, medical cross, and wellness heartbeat emblem"
                         referrerPolicy="no-referrer"
                         onError={() => setImageLoadFailed(true)}
@@ -790,8 +641,8 @@ export default function App() {
                     Ask a general health, nutrition, fitness, or sleep question
                   </h2>
                   <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Get clear, beginner-friendly wellness explanations powered by Gemini AI. Try one of the topic
-                    prompts below or type your own question.
+                    Get instant, beginner-friendly wellness explanations across 45+ curated health topics. Try one of
+                    the starter questions below or type your own.
                   </p>
 
                   {/* Starter Prompts Grid */}
@@ -801,7 +652,7 @@ export default function App() {
                         key={prompt}
                         type="button"
                         disabled={isSending}
-                        onClick={() => void sendMessage(prompt)}
+                        onClick={() => sendMessage(prompt)}
                         className="group flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-left transition-all duration-150 hover:border-sky-300 hover:bg-sky-50/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-800 dark:bg-[#111827] dark:hover:border-cyan-500/50 dark:hover:bg-[#152033] dark:hover:shadow-[0_0_18px_-6px_rgba(6,182,212,0.35)]"
                       >
                         <span className="text-sm leading-snug font-medium text-slate-800 group-hover:text-sky-900 dark:text-slate-200 dark:group-hover:text-cyan-200">
@@ -846,6 +697,26 @@ export default function App() {
 
                           <FormattedMessage text={msg.text} />
 
+                          {msg.suggestedFollowUps && msg.suggestedFollowUps.length > 0 && (
+                            <div className="mt-3 flex flex-col gap-1.5 border-t border-slate-200/80 pt-3 dark:border-slate-800">
+                              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                                Suggested Questions
+                              </p>
+                              {msg.suggestedFollowUps.map((suggestion) => (
+                                <button
+                                  key={suggestion}
+                                  type="button"
+                                  disabled={isSending}
+                                  onClick={() => sendMessage(suggestion)}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:border-sky-300 hover:text-sky-800 disabled:opacity-60 dark:border-slate-700 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-cyan-500/50 dark:hover:text-cyan-300"
+                                >
+                                  <span>{suggestion}</span>
+                                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-cyan-400" aria-hidden="true" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
                           <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
                             <span className="font-mono-tabular">HealthBot AI · {msg.timestamp}</span>
                             <button
@@ -876,37 +747,24 @@ export default function App() {
                     </div>
                   ))}
 
-                  {isAwaitingFirstChunk && (
+                  {isTyping && (
                     <div className="animate-message-in flex items-start" role="status" aria-live="polite">
                       <div className="rounded-2xl rounded-bl-sm border border-slate-200 bg-slate-50/70 px-4 py-3.5 dark:border-cyan-500/30 dark:bg-[#111827] dark:shadow-[0_0_20px_-8px_rgba(6,182,212,0.45)]">
                         <div className="flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-cyan-200">
-                          <RefreshCw className="h-4 w-4 animate-spin text-sky-600 dark:text-cyan-400" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1" aria-hidden="true">
+                            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-600 [animation-delay:-0.2s] dark:bg-cyan-400" />
+                            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-600 [animation-delay:-0.1s] dark:bg-teal-400" />
+                            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-600 dark:bg-emerald-400" />
+                          </span>
                           <span>HealthBot is thinking...</span>
                         </div>
                       </div>
                     </div>
                   )}
 
-                  {chatError && (
-                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-500/35 dark:bg-rose-950/35 dark:text-rose-200">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-start gap-2.5">
-                          <AlertTriangle
-                            className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
-                            aria-hidden="true"
-                          />
-                          <span>{chatError}</span>
-                        </div>
-                        {lastFailedPrompt && (
-                          <button
-                            type="button"
-                            onClick={() => void sendMessage(lastFailedPrompt)}
-                            className="shrink-0 whitespace-nowrap rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-500/40 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950"
-                          >
-                            Retry Question
-                          </button>
-                        )}
-                      </div>
+                  {chatNotice && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/30 dark:text-amber-200">
+                      {chatNotice}
                     </div>
                   )}
 
@@ -963,7 +821,6 @@ export default function App() {
               <div>
                 <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                   Daily Wellness Habit · {displayedTip.category}
-                  {displayedTip.source === "ai" ? " · Generated by Gemini AI" : ""}
                 </p>
                 <h2 className="mt-1 font-display text-xl font-semibold text-slate-900 dark:text-white">
                   {displayedTip.title}
@@ -980,21 +837,14 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleGenerateAiTip()}
-                  disabled={isLoadingTip}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition-all duration-200 hover:bg-sky-700 disabled:opacity-60 dark:bg-cyan-500 dark:font-semibold dark:text-slate-950 dark:shadow-[0_0_18px_-4px_rgba(6,182,212,0.5)] dark:hover:bg-cyan-400"
+                  onClick={handleRandomTip}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition-all duration-200 hover:bg-sky-700 dark:bg-cyan-500 dark:font-semibold dark:text-slate-950 dark:shadow-[0_0_18px_-4px_rgba(6,182,212,0.5)] dark:hover:bg-cyan-400"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{isLoadingTip ? "Generating..." : "AI Fresh Tip"}</span>
+                  <span>Random Tip</span>
                 </button>
               </div>
             </div>
-
-            {tipError && (
-              <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/35 dark:bg-rose-950/35 dark:text-rose-200">
-                {tipError}
-              </div>
-            )}
 
             <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-[1.4fr_1fr]">
               <div>

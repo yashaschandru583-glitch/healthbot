@@ -120,6 +120,30 @@ export const CURATED_DAILY_TIPS: DailyTip[] = [
     actionStep: "Add nuts, yogurt, seeds, or beans to your next snack or meal.",
     source: "curated",
   },
+  {
+    id: "tip-posture",
+    title: "Reset Desk Posture Every 45 Minutes",
+    category: "Fitness",
+    tip: "Prolonged slouching tightens upper-back and neck muscles. Brief movement breaks restore circulation and reduce stiffness.",
+    actionStep: "Stand up, roll your shoulders back 5 times, and stretch for 60 seconds every 45 minutes.",
+    source: "curated",
+  },
+  {
+    id: "tip-caffeine",
+    title: "Set an Afternoon Caffeine Cutoff",
+    category: "Sleep",
+    tip: "Caffeine stays active in the body for hours and can reduce deep sleep even if you fall asleep on time.",
+    actionStep: "Switch to water or caffeine-free herbal tea at least 8 hours before bedtime.",
+    source: "curated",
+  },
+  {
+    id: "tip-breathing",
+    title: "Practice 4-Second Box Breathing",
+    category: "Wellness",
+    tip: "Slow, steady breathing signals your nervous system to relax and helps clear mental clutter during busy days.",
+    actionStep: "Inhale 4s, hold 4s, exhale 4s, and hold 4s for four calm cycles before your next task.",
+    source: "curated",
+  },
 ];
 
 export const SYMPTOM_TOPICS: SymptomTopic[] = [

@@ -2,5 +2,5 @@
   "name": "HealthBot AI",
   "description": "HealthBot AI – Smart Health Information Assistant for general wellness, nutrition, fitness, sleep, and non-diagnostic health education.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
