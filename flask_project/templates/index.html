@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HealthBot AI – Smart Health Information Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#assistant" class="brand">HealthBot AI</a>
+      <nav class="nav-links">
+        <a href="#assistant">Assistant</a>
+        <a href="#categories">Categories</a>
+        <a href="#symptoms">Symptoms</a>
+        <a href="#tips">Daily Tips</a>
+        <a href="#safety">Safety</a>
+      </nav>
+      <button id="newChatBtn" class="btn-primary" type="button">New Chat</button>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div class="safety-banner">
+      <div>
+        <strong>Educational Health Information Only:</strong> HealthBot AI does not diagnose diseases or prescribe treatments.
+      </div>
+      <button id="emergencyModalBtn" class="btn-danger-outline" type="button">Emergency Guidance</button>
+    </div>
+
+    <section id="assistant" class="workspace-grid">
+      <aside class="sidebar">
+        <div class="panel">
+          <h2 class="panel-label">Health Categories</h2>
+          <div class="category-list" id="categoryButtons">
+            <button class="cat-btn active" data-category="All" type="button">All Health Topics</button>
+            <button class="cat-btn" data-category="Nutrition" type="button">Nutrition</button>
+            <button class="cat-btn" data-category="Fitness" type="button">Fitness</button>
+            <button class="cat-btn" data-category="Sleep" type="button">Sleep</button>
+            <button class="cat-btn" data-category="Wellness" type="button">Wellness</button>
+          </div>
+        </div>
+
+        <div class="panel history-panel">
+          <div class="history-header">
+            <h2 class="panel-label">Chat History</h2>
+            <button id="clearHistoryBtn" class="link-danger" type="button">Clear</button>
+          </div>
+          <ul id="historyList" class="history-list"></ul>
+        </div>
+      </aside>
+
+      <div class="chat-panel">
+        <div class="chat-header">
+          <div>
+            <h1>Smart Health Information Assistant</h1>
+            <p id="activeTopicText" class="muted-text">Active Topic: General Health & Wellness</p>
+          </div>
+          <button id="themeToggleBtn" class="btn-outline" type="button">Light Mode</button>
+        </div>
+
+        <div id="chatMessages" class="chat-messages">
+          <div class="welcome-box">
+            <h2>Ask a general health, nutrition, fitness, or sleep question</h2>
+            <p>Click a starter question below or type your own message.</p>
+            <div class="starter-grid">
+              <button class="starter-btn" type="button">What does a balanced everyday meal look like?</button>
+              <button class="starter-btn" type="button">How can a beginner start a safe daily exercise habit?</button>
+              <button class="starter-btn" type="button">What are practical sleep hygiene tips for better rest?</button>
+              <button class="starter-btn" type="button">What general self-care helps a mild tension headache?</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="chatForm" class="chat-form">
+          <input id="chatInput" type="text" placeholder="Ask a general health or wellness question..." required />
+          <button id="sendBtn" class="btn-emerald" type="submit">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="tips" class="section-card">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Daily Health Tip</p>
+          <h2 id="tipTitle">Start Your Morning with Water</h2>
+        </div>
+        <button id="nextTipBtn" class="btn-outline" type="button">Next Tip</button>
+      </div>
+      <p id="tipBody" class="body-copy"></p>
+    </section>
+
+    <section id="categories" class="section-block">
+      <h2 class="section-title">Explore Health Categories</h2>
+      <div class="cards-grid">
+        <div class="info-card">
+          <h3>Nutrition</h3>
+          <p>Balanced meals, hydration habits, fiber, and sustainable eating.</p>
+          <button class="ask-topic-btn" data-category="Nutrition" data-prompt="What are 3 easy ways to build a more balanced daily diet?" type="button">Ask About Nutrition</button>
+        </div>
+        <div class="info-card">
+          <h3>Fitness</h3>
+          <p>Safe beginner workouts, posture stretching, and recovery habits.</p>
+          <button class="ask-topic-btn" data-category="Fitness" data-prompt="How much weekly physical activity is generally recommended for adults?" type="button">Ask About Fitness</button>
+        </div>
+        <div class="info-card">
+          <h3>Sleep</h3>
+          <p>Sleep schedules, evening wind-down routines, and light hygiene.</p>
+          <button class="ask-topic-btn" data-category="Sleep" data-prompt="How can I improve my sleep quality naturally?" type="button">Ask About Sleep</button>
+        </div>
+        <div class="info-card">
+          <h3>Wellness</h3>
+          <p>Stress relief, screen breaks, and preventive everyday routines.</p>
+          <button class="ask-topic-btn" data-category="Wellness" data-prompt="What are simple ways to manage daily study or work stress?" type="button">Ask About Wellness</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="symptoms" class="section-card">
+      <h2>General Symptom Information (Non-Diagnostic)</h2>
+      <p class="muted-text">Select a symptom for educational self-care info and doctor warning signs.</p>
+      <div class="symptom-tabs" id="symptomTabs">
+        <button class="sym-btn active" data-symptom="headache" type="button">Tension Headache</button>
+        <button class="sym-btn" data-symptom="fatigue" type="button">Fatigue</button>
+        <button class="sym-btn" data-symptom="soreThroat" type="button">Mild Sore Throat</button>
+      </div>
+      <div id="symptomDetail" class="symptom-detail"></div>
+    </section>
+
+    <section id="safety" class="section-card danger-card">
+      <h2>Medical Safety & Emergency Guidance</h2>
+      <p class="body-copy">
+        Call <strong>911</strong> (US/Canada), <strong>112</strong> (India/EU), or go to the nearest emergency room immediately for chest pain, trouble breathing, stroke symptoms (face drooping, arm weakness, slurred speech), severe bleeding, or mental health crisis (call/text 988 in US/Canada).
+      </p>
+    </section>
+  </main>
+
+  <div id="emergencyModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>Emergency Care Warning</h3>
+      <p>HealthBot AI is an educational tool only. If you have chest pain, severe shortness of breath, sudden numbness, severe bleeding, or thoughts of self-harm, seek emergency medical care immediately.</p>
+      <button id="closeModalBtn" class="btn-primary" type="button">Close</button>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>

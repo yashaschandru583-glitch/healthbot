@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HealthBot AI – Smart Health Information Assistant</title>
+    <meta name="description" content="HealthBot AI – Smart Health Information Assistant for general wellness, nutrition, fitness, sleep, and non-diagnostic health education." />
+    <meta property="og:title" content="HealthBot AI – Smart Health Information Assistant" />
+    <meta property="og:description" content="HealthBot AI – Smart Health Information Assistant for general wellness, nutrition, fitness, sleep, and non-diagnostic health education." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("healthbot_theme");
+          if (saved === "light") {
+            document.documentElement.classList.remove("dark");
+          } else {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased transition-colors duration-200 selection:bg-cyan-100 selection:text-slate-900 dark:bg-[#060913] dark:text-slate-100 dark:selection:bg-cyan-900/60 dark:selection:text-cyan-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
